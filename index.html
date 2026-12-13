@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>ما وراء المجرّة - اللعب الجماعي</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;overflow:hidden;background:#080d19;color:white;font-family:Tahoma,Arial;touch-action:none}canvas{display:block}
+.panel{background:#071426dc;border:1px solid #9bcfff55;border-radius:13px;padding:9px 12px;backdrop-filter:blur(8px)}
+#hud{position:fixed;inset:0;pointer-events:none}
+#top{position:absolute;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:8px}
+#mission{position:absolute;top:80px;right:10px;max-width:230px;font-size:12px;line-height:1.7}
+#players{position:absolute;top:80px;left:10px;font-size:11px;line-height:1.7;max-width:150px}
+#bottom{position:absolute;bottom:12px;left:12px;right:12px;display:flex;justify-content:space-between;align-items:end;pointer-events:auto}
+#pad{display:grid;grid-template-columns:45px 45px 45px;grid-template-rows:45px 45px;gap:4px;direction:ltr}
+button{border:1px solid #a9d8ff88;background:#123552e8;color:#fff;border-radius:10px;padding:9px;font-weight:bold;touch-action:none}
+button:active{background:#287eaa}
+#actions{display:flex;flex-direction:column;gap:6px}
+#actions button{font-size:11px}
+#chatbox{position:absolute;bottom:118px;right:12px;width:min(270px,70vw);pointer-events:auto}
+#messages{height:92px;overflow:auto;font-size:11px;line-height:1.5;margin-bottom:5px}
+#chatrow{display:flex;gap:4px}#chatrow input{min-width:0;flex:1;border-radius:8px;border:1px solid #9bcfff66;background:#0a1728;color:white;padding:8px}
+#overlay{position:fixed;inset:0;background:linear-gradient(140deg,#06101eee,#101e37f2);z-index:5;display:flex;align-items:center;justify-content:center;padding:16px}
+#card{width:min(420px,100%);padding:22px;text-align:center}
+#card h1{color:#b9e7ff;margin:6px 0}
+#card p{font-size:13px;line-height:1.8;color:#d4e5f5}
+#card input,#card select{width:100%;padding:11px;border-radius:9px;border:1px solid #9bcfff66;background:#0b1b30;color:white;margin:5px 0}
+#card button{width:100%;margin-top:7px;background:#1478a7;padding:12px}
+#joinrow{display:flex;gap:6px}#joinrow input{flex:1;min-width:0}
+#toast{position:absolute;top:45%;left:50%;transform:translate(-50%,-50%);display:none;text-align:center;max-width:85vw}
+@media(max-width:430px){#mission{max-width:48vw;font-size:10px}#players{max-width:110px;font-size:10px}#chatbox{width:62vw}#top .panel{font-size:11px;padding:7px}}
+</style>
+</head>
+<body>
+<div id="overlay"><div id="card" class="panel">
+ <div style="font-size:38px">🚀</div><h1>ما وراء المجرّة</h1><b>اللعب الجماعي عبر الإنترنت</b>
+ <p>أنشئي غرفة وشاركي رمزها مع أصدقائك، أو انضمي إلى غرفة موجودة. الحد الأقصى 4 لاعبين.</p>
+ <input id="playerName" maxlength="18" placeholder="اسم المستكشف">
+ <select id="role"><option>قائد المهمة</option><option>العالم</option><option>المهندس</option><option>المستكشف</option></select>
+ <button id="create">إنشاء غرفة جديدة</button>
+ <div id="joinrow"><input id="roomCode" maxlength="6" placeholder="رمز الغرفة"><button id="join">انضمام</button></div>
+ <div id="status" style="font-size:12px;color:#ffcf8a;margin-top:8px"></div>
+ <div style="font-size:10px;color:#9fb5ca;margin-top:10px">يتطلب تشغيل خادم اللعبة على الإنترنت حتى يتمكن الأصدقاء من الاتصال.</div>
+</div></div>
+<div id="hud">
+ <div id="top"><div class="panel"><b>🌌 ما وراء المجرّة</b><div id="roomLabel" style="font-size:11px">لم تنضمي إلى غرفة</div></div><div class="panel" id="count">العينات: 0/5</div></div>
+ <div id="mission" class="panel">المهمة: تعاونوا لجمع خمس عينات علمية.</div>
+ <div id="players" class="panel">أعضاء الفريق:<br>بانتظار الاتصال</div>
+ <div id="chatbox" class="panel"><div id="messages"></div><div id="chatrow"><input id="chatInput" maxlength="180" placeholder="رسالة للفريق"><button id="send">إرسال</button></div></div>
+ <div id="bottom"><div id="pad"><i></i><button data-k="f">▲</button><i></i><button data-k="l">◀</button><button data-k="b">▼</button><button data-k="r">▶</button></div>
+ <div id="actions"><button id="collect">جمع العينة</button><button id="view">تبديل المنظور</button><button id="scan">مسح علمي</button>
+ <select id="planet" style="max-width:118px;background:#123552;color:white;border-radius:9px;padding:8px"><option value="mars">🔴 المريخ</option><option value="moon">🌕 القمر</option><option value="europa">🧊 أوروبا</option><option value="titan">🟠 تيتان</option></select></div></div>
+ <div id="toast" class="panel"></div>
+</div>
+<script src="/socket.io/socket.io.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+<script>
+(() => {
+const socket=io();let connected=false,roomCode="",myId="",planet="mars",first=false,score=0;
+const status=document.getElementById("status"),overlay=document.getElementById("overlay");
+const toastEl=document.getElementById("toast");
+function toast(t){toastEl.textContent=t;toastEl.style.display="block";clearTimeout(toast.timer);toast.timer=setTimeout(()=>toastEl.style.display="none",2400)}
+function name(){return document.getElementById("playerName").value.trim()||"مستكشف"}
+function role(){return document.getElementById("role").value}
+document.getElementById("create").onclick=()=>{if(!socket.connected){status.textContent="تعذر الاتصال بالخادم.";return}socket.emit("create-room",{name:name(),role:role()})};
+document.getElementById("join").onclick=()=>{if(!socket.connected){status.textContent="تعذر الاتصال بالخادم.";return}socket.emit("join-room",{code:document.getElementById("roomCode").value,name:name(),role:role()})};
+socket.on("connect",()=>{connected=true;status.textContent="متصل بالخادم."});
+socket.on("disconnect",()=>{connected=false;toast("انقطع الاتصال بالخادم.")});
+socket.on("notice",m=>status.textContent=m);
+socket.on("joined",state=>{myId=socket.id;roomCode=state.code;overlay.style.display="none";document.getElementById("roomLabel").textContent="الغرفة: "+roomCode;applyState(state);toast("شاركي الرمز "+roomCode+" مع أصدقائك.")});
+socket.on("room-state",applyState);
+socket.on("player-moved",p=>{const a=avatars[p.id];if(a){a.targetX=p.x;a.targetZ=p.z;a.targetR=p.rotation}});
+socket.on("sample-collected",d=>{score=d.count;document.getElementById("count").textContent="العينات: "+score+"/5";if(sampleMeshes[d.index])sampleMeshes[d.index].visible=false});
+socket.on("planet-changed",d=>{planet=d.planet;document.getElementById("planet").value=planet;score=0;document.getElementById("count").textContent="العينات: 0/5";buildSamples();setWorld();toast("بدأ الفريق استكشاف وجهة جديدة.")});
+socket.on("system-message",m=>addMessage("النظام",m));
+socket.on("chat",d=>addMessage(d.name,d.message));
+function addMessage(n,m){const box=document.getElementById("messages");const line=document.createElement("div");line.textContent=n+": "+m;box.appendChild(line);box.scrollTop=box.scrollHeight}
+document.getElementById("send").onclick=sendChat;document.getElementById("chatInput").addEventListener("keydown",e=>{if(e.key==="Enter")sendChat()});
+function sendChat(){const input=document.getElementById("chatInput");if(input.value.trim())socket.emit("chat",input.value);input.value=""}
+document.getElementById("planet").onchange=e=>socket.emit("change-planet",e.target.value);
+function applyState(s){
+ planet=s.planet;score=s.collected.length;document.getElementById("planet").value=planet;
+ document.getElementById("count").textContent="العينات: "+score+"/5";
+ Object.keys(avatars).forEach(id=>{if(!s.players.some(p=>p.id===id)){scene.remove(avatars[id].group);delete avatars[id]}});
+ s.players.forEach(p=>{let a=avatars[p.id];if(!a){a=makeAstronaut(p.id===myId?0xe5edf1:0x62bde8);avatars[p.id]=a;scene.add(a.group)}
+ a.name=p.name;a.role=p.role;a.targetX=p.x;a.targetZ=p.z;a.targetR=p.rotation;
+ if(p.id===myId){player.x=p.x;player.z=p.z}
+ });
+ document.getElementById("players").innerHTML="أعضاء الفريق:<br>"+s.players.map(p=>"• "+escapeText(p.name)+" — "+escapeText(p.role)).join("<br>");
+ buildSamples(s.collected);setWorld();
+}
+function escapeText(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+const scene=new THREE.Scene();scene.background=new THREE.Color(0x080e1b);scene.fog=new THREE.Fog(0x9a4d35,35,155);
+const camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);
+const renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,1.8));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;renderer.outputEncoding=THREE.sRGBEncoding;document.body.prepend(renderer.domElement);
+scene.add(new THREE.HemisphereLight(0xc5ddff,0x6c3428,1.1));const sun=new THREE.DirectionalLight(0xffdfc1,1.8);sun.position.set(-30,50,30);sun.castShadow=true;scene.add(sun);
+const starGeo=new THREE.BufferGeometry(),starPos=[];for(let i=0;i<800;i++){let a=Math.random()*6.28,r=100+Math.random()*120;starPos.push(Math.cos(a)*r,Math.random()*100-10,Math.sin(a)*r)}starGeo.setAttribute("position",new THREE.Float32BufferAttribute(starPos,3));scene.add(new THREE.Points(starGeo,new THREE.PointsMaterial({color:0xffffff,size:.7})));
+const groundGeo=new THREE.PlaneGeometry(260,260,70,70),pos=groundGeo.attributes.position;for(let i=0;i<pos.count;i++){let x=pos.getX(i),y=pos.getY(i);pos.setZ(i,Math.sin(x*.07)*.8+Math.cos(y*.05)*.9+Math.sin((x+y)*.03)*1.2)}groundGeo.computeVertexNormals();
+const ground=new THREE.Mesh(groundGeo,new THREE.MeshStandardMaterial({color:0x9b4c32,roughness:1}));ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+const rocks=[];for(let i=0;i<55;i++){const m=new THREE.Mesh(new THREE.DodecahedronGeometry(.8+Math.random()*2,1),new THREE.MeshStandardMaterial({color:0x75402f,roughness:1}));m.position.set((Math.random()-.5)*100,.4,(Math.random()-.5)*100);m.scale.y=.55;m.castShadow=true;scene.add(m);rocks.push(m)}
+const avatars={};function makeAstronaut(color){const g=new THREE.Group(),s=new THREE.MeshStandardMaterial({color}),dark=new THREE.MeshStandardMaterial({color:0x243849}),visor=new THREE.MeshStandardMaterial({color:0x173e58,metalness:.7,roughness:.15});const body=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.8,4,8),s);body.position.y=1.4;g.add(body);const head=new THREE.Mesh(new THREE.SphereGeometry(.43,18,14),s);head.position.y=2.35;g.add(head);const glass=new THREE.Mesh(new THREE.SphereGeometry(.33,18,12),visor);glass.scale.set(1,.8,.4);glass.position.set(0,2.36,.29);g.add(glass);const pack=new THREE.Mesh(new THREE.BoxGeometry(.6,.8,.35),dark);pack.position.set(0,1.45,-.43);g.add(pack);for(let side of [-1,1]){let leg=new THREE.Mesh(new THREE.CapsuleGeometry(.17,.6,3,7),dark);leg.position.set(side*.23,.48,0);g.add(leg);let arm=new THREE.Mesh(new THREE.CapsuleGeometry(.14,.65,3,7),s);arm.position.set(side*.6,1.45,0);g.add(arm)}return {group:g,targetX:0,targetZ:0,targetR:0,name:"",role:""}}
+const player={x:0,z:7,rotation:0};const samplePositions=[[-10,-8],[8,-7],[21,10],[-20,18],[2,30]],sampleMeshes=[];
+const sampleGroup=new THREE.Group();scene.add(sampleGroup);
+function buildSamples(collected=[]){while(sampleGroup.children.length)sampleGroup.remove(sampleGroup.children[0]);sampleMeshes.length=0;samplePositions.forEach((p,i)=>{const g=new THREE.Group();const crystal=new THREE.Mesh(new THREE.OctahedronGeometry(1,0),new THREE.MeshStandardMaterial({color:0x55e6ff,emissive:0x087eaa,emissiveIntensity:1.5}));crystal.position.y=1.2;crystal.scale.y=1.5;g.add(crystal);const ring=new THREE.Mesh(new THREE.TorusGeometry(1.25,.04,8,28),new THREE.MeshBasicMaterial({color:0x80eaff}));ring.rotation.x=Math.PI/2;g.add(ring);g.position.set(p[0],0,p[1]);if(collected.includes(i))g.visible=false;sampleGroup.add(g);sampleMeshes[i]=g})}
+function setWorld(){const worlds={mars:[0x9b4c32,0x9a4d35,0x874631],moon:[0x777d89,0x343b4b,0x666d79],europa:[0x9bb9c7,0x66879b,0x9ebdc8],titan:[0xb8793e,0x9b673d,0x9a6236]};const w=worlds[planet];ground.material.color.setHex(w[0]);scene.fog.color.setHex(w[1]);scene.background.setHex(0x080e1b);rocks.forEach(r=>r.material.color.setHex(w[2]));const names={mars:"المريخ",moon:"القمر",europa:"أوروبا",titan:"تيتان"};document.getElementById("mission").textContent="الوجهة: "+names[planet]+" — تعاونوا لجمع العينات الخمس."}
+buildSamples();setWorld();
+const keys={f:false,b:false,l:false,r:false};document.querySelectorAll("[data-k]").forEach(b=>{let k=b.dataset.k;const down=e=>{e.preventDefault();keys[k]=true},up=e=>{e.preventDefault();keys[k]=false};b.addEventListener("pointerdown",down);b.addEventListener("pointerup",up);b.addEventListener("pointerleave",up);b.addEventListener("pointercancel",up)});
+document.getElementById("view").onclick=()=>{first=!first;toast(first?"منظور الشخص الأول":"منظور الشخص الثالث")};
+document.getElementById("collect").onclick=()=>{let best=-1,d=1e9;samplePositions.forEach((p,i)=>{if(sampleMeshes[i].visible){let q=Math.hypot(player.x-p[0],player.z-p[1]);if(q<d){d=q;best=i}}});if(best>=0&&d<4.5)socket.emit("collect-sample",best);else toast("اقتربوا من بلورة مضيئة لجمعها.")};
+document.getElementById("scan").onclick=()=>toast("المسح العلمي: ابحثوا عن البلورات المضيئة على سطح الوجهة.");
+let lastSend=0;const clock=new THREE.Clock();
+function animate(){requestAnimationFrame(animate);const dt=Math.min(clock.getDelta(),.04);let dx=0,dz=0;if(keys.f)dz-=1;if(keys.b)dz+=1;if(keys.l)dx-=1;if(keys.r)dx+=1;let len=Math.hypot(dx,dz);if(len){dx/=len;dz/=len;player.x+=dx*dt*7;player.z+=dz*dt*7;player.rotation=Math.atan2(dx,dz)}
+const me=avatars[myId];if(me){me.group.position.set(player.x,0,player.z);me.group.rotation.y=player.rotation}
+Object.entries(avatars).forEach(([id,a])=>{if(id!==myId){a.group.position.x+=(a.targetX-a.group.position.x)*.25;a.group.position.z+=(a.targetZ-a.group.position.z)*.25;a.group.rotation.y=a.targetR}});
+if(me&&len&&performance.now()-lastSend>70){socket.emit("move",{x:player.x,z:player.z,rotation:player.rotation});lastSend=performance.now()}
+if(first){camera.position.set(player.x,2.5,player.z+.2);camera.lookAt(player.x,2.4,player.z-9)}else{camera.position.lerp(new THREE.Vector3(player.x,5.4,player.z+9),.13);camera.lookAt(player.x,1.4,player.z)}
+sampleGroup.children.forEach((s,i)=>{if(s.visible){s.rotation.y+=dt*.6;s.position.y=Math.sin(clock.elapsedTime*2+i)*.13}});
+renderer.render(scene,camera)}
+animate();addEventListener("resize",()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)});
+})();
+</script>
+</body></html>
